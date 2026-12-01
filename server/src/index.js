@@ -1,0 +1,18 @@
+import express from 'express';
+import mongoose from 'mongoose';
+import cors from 'cors';
+import dotenv from 'dotenv';
+dotenv.config();
+const app = express();
+const port = process.env.PORT || 5000;
+app.use(cors({ origin: process.env.CLIENT_URL?.split(',') || true }));
+app.use(express.json({ limit: '20kb' }));
+const transactionSchema = new mongoose.Schema({ title: { type: String, required: true, trim: true, maxlength: 80 }, amount: { type: Number, required: true, min: 0.01 }, type: { type: String, enum: ['income', 'expense'], required: true }, category: { type: String, required: true, trim: true }, date: { type: Date, default: Date.now } }, { timestamps: true });
+const Transaction = mongoose.model('Transaction', transactionSchema);
+app.get('/api/health', (_req, res) => res.json({ status: 'ok', database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
+app.get('/api/transactions', async (_req, res, next) => { try { res.json(await Transaction.find().sort({ date: -1, createdAt: -1 }).limit(200)); } catch (err) { next(err); } });
+app.post('/api/transactions', async (req, res, next) => { try { const transaction = await Transaction.create({ title: req.body.title, amount: Number(req.body.amount), type: req.body.type, category: req.body.category, date: req.body.date || new Date() }); res.status(201).json(transaction); } catch (err) { next(err); } });
+app.delete('/api/transactions/:id', async (req, res, next) => { try { const result = await Transaction.findByIdAndDelete(req.params.id); if (!result) return res.status(404).json({ message: 'Transaction not found' }); res.status(204).end(); } catch (err) { next(err); } });
+app.use((err, _req, res, _next) => { if (err.name === 'ValidationError' || err.name === 'CastError') return res.status(400).json({ message: err.message }); console.error(err); res.status(500).json({ message: 'Something went wrong. Please try again.' }); });
+if (process.env.MONGODB_URI) mongoose.connect(process.env.MONGODB_URI).then(() => console.log('MongoDB connected')).catch(err => console.error('MongoDB connection failed:', err.message)); else console.warn('MONGODB_URI is missing; API will start without a database connection.');
+app.listen(port, () => console.log(`API listening on ${port}`));
